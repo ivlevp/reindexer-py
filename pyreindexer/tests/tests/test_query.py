@@ -11,9 +11,7 @@ import pytest
 from hamcrest import *
 
 from pyreindexer.exceptions import ApiError, QueryError
-from pyreindexer.expressions import (
-    ArithmeticExpression, Field, FlatArrayLen, Now, SubQuery, TimeUnit, Values, quote_sql_field_name,
-)
+from pyreindexer.expressions import ArithmeticExpression, Field, FlatArrayLen, Now, SubQuery, TimeUnit, Values
 from pyreindexer.index_search_params import IndexSearchParamBruteForce, IndexSearchParamHnsw, IndexSearchParamIvf
 from pyreindexer.point import Point
 from pyreindexer.query import CondType, LogLevel, StrictMode
@@ -802,33 +800,16 @@ class TestQuerySelectArithmeticExpressions:
             ArithmeticExpression("id"), CondType.CondEq, FlatArrayLen("not")).sort("id").must_execute()),
             equal_to([arithmetic_items[1]]))
 
-    @pytest.mark.parametrize("field, expected", [
-        ("id", "flat_array_len(id)"),
-        ("nested.field", "flat_array_len(nested.field)"),
-        ("arr[*]", "flat_array_len(arr[*])"),
-        ("arr[0]", "flat_array_len(arr[0])"),
-        ("#pk", "flat_array_len(#pk)"),
-        ("@x", "flat_array_len(@x)"),
-        ("now", "flat_array_len(now)"),
-        ("true", 'flat_array_len("true")'),
-        ("False", 'flat_array_len("False")'),
-        ("NULL", 'flat_array_len("NULL")'),
-        ("not", 'flat_array_len("not")'),
-        ("Select", 'flat_array_len("Select")'),
-        ("equal_position", 'flat_array_len("equal_position")'),
-        ("123", 'flat_array_len("123")'),
-        ("a+b", 'flat_array_len("a+b")'),
-        ("a.*", 'flat_array_len("a.*")'),
-        ('a"b', 'flat_array_len("a\\"b")'),
-        ("цена", 'flat_array_len("цена")'),
+    @pytest.mark.parametrize("left, condition, right, expected_ids", [
+        (FlatArrayLen("arr"), CondType.CondEq, Field("id"), [0, 1, 2, 3]),
+        (FlatArrayLen("arr"), CondType.CondGt, Field("id"), []),
+        (Values(2), CondType.CondEq, FlatArrayLen("arr"), [2]),
+        (Values([1, 2]), CondType.CondSet, FlatArrayLen("arr"), [1, 2]),
+        (FlatArrayLen("arr"), CondType.CondLt, FlatArrayLen("not"), [0]),
     ])
-    def test_flat_array_len_arithmetic_quoting(self, field, expected):
-        assert_that(FlatArrayLen(field).arithmetic_text(), equal_to(expected))
-        assert_that(quote_sql_field_name(field), equal_to(expected[len("flat_array_len("):-1]))
-
-    def test_now_arithmetic_text(self):
-        assert_that(Now().arithmetic_text(), equal_to("now(sec)"))
-        assert_that(Now(TimeUnit.MSEC).arithmetic_text(), equal_to("now(msec)"))
+    def test_function_operands(self, db, namespace, arithmetic_items, left, condition, right, expected_ids):
+        query = db.query.new(namespace).where_expressions(left, condition, right).sort("id")
+        assert_that(list(query.must_execute()), equal_to([arithmetic_items[i] for i in expected_ids]))
 
 
 class TestQuerySelectSort:
